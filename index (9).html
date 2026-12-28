@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MOODIFY AI</title>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600&family=Unbounded:wght@500;800&display=swap" rel="stylesheet">
+<!--
+RUN LOCALLY (camera needs localhost or HTTPS, not file://)
+  1. Put this file in a folder and open a terminal there.
+  2. python -m http.server 8000     (or: npx serve)
+  3. Open http://localhost:8000
+Internet is needed to fetch the library and model files.
+-->
+<style>
+:root{--bg:#07040f;--bg2:#1d0b3d;--fg:#f2eeff;--mut:#aaa0c8;--card:#ffffff0d;--line:#ffffff1f;--p:#a94dff;--b:#2f8cff}
+body.light{--bg:#f5f2ff;--bg2:#ddd1ff;--fg:#160d2e;--mut:#574d75;--card:#ffffffb3;--line:#4b2a8a26}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:16px/1.6 Manrope,sans-serif;color:var(--fg);background:radial-gradient(circle at 80% 0,var(--bg2),var(--bg) 60%) fixed;min-height:100vh}
+h1,h2,h3,.brand{font-family:Unbounded,sans-serif;line-height:1.2}
+.wrap{max-width:1040px;margin:auto;padding:16px}
+header,.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+header{justify-content:space-between}
+button{font:600 .95rem Manrope,sans-serif;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:10px 20px;cursor:pointer;transition:.2s}
+button:hover{transform:translateY(-2px);border-color:var(--p)}
+button:focus-visible{outline:3px solid var(--b)}
+.primary{background:linear-gradient(90deg,#8a2be2,#1668e8);color:#fff;border:0;box-shadow:0 0 28px #8a2be299}
+#start{padding:18px 36px;margin:24px 0 12px;animation:glow 2s infinite alternate}
+@keyframes glow{to{box-shadow:0 0 55px #2f8cff}}
+.hero{text-align:center;padding:56px 0 32px}
+h1{font-size:clamp(2.1rem,9vw,5.2rem);font-weight:800;background:linear-gradient(90deg,var(--p),var(--b));-webkit-background-clip:text;background-clip:text;color:transparent}
+small,.mut{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:22px;backdrop-filter:blur(16px);margin:18px 0}
+.hide{display:none!important}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px}
+.grid>.card{margin:0}
+.stage{position:relative;border-radius:18px;overflow:hidden;background:#000;min-height:220px;margin:12px 0}
+video,#overlay{display:block;width:100%;transform:scaleX(-1)}
+#overlay{position:absolute;inset:0;height:100%}
+.laser{position:absolute;left:0;right:0;height:3px;background:#5ad7ff;box-shadow:0 0 18px 6px #2f8cff;animation:scan 2s ease-in-out infinite alternate}
+@keyframes scan{from{top:4%}to{top:95%}}
+.track{height:9px;border-radius:9px;background:var(--line);overflow:hidden}
+.track i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--p),var(--b));transition:width .5s}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#777;margin-right:6px}
+.on .dot{background:#35e58b;box-shadow:0 0 10px #35e58b}
+.ring{--v:0;width:170px;height:170px;border-radius:50%;margin:14px auto;display:grid;place-items:center;background:conic-gradient(var(--p) calc(var(--v)*1%),var(--line) 0)}
+.ring span{width:144px;height:144px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-size:4.2rem}
+.bar{display:grid;grid-template-columns:112px 1fr 52px;gap:8px;align-items:center;margin:9px 0;font-size:.9rem}
+#error{border-color:#ff5c7a}
+#loader{position:fixed;inset:0;z-index:9;background:var(--bg);display:grid;place-content:center;justify-items:center;gap:14px}
+.spin{width:64px;height:64px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--p);animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+li{margin-left:20px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="loader"><div class="spin"></div><p>Loading MOODIFY AI</p></div>
+<div class="wrap">
+<header>
+  <b class="brand">MOODIFY AI</b>
+  <div class="row"><button id="theme">☀️ Light mode</button><button id="sound" aria-pressed="false">🔇 Sound off</button></div>
+</header>
+<main>
+<section class="hero">
+  <h1>MOODIFY AI</h1>
+  <h3>Discover Your Mood. Understand Yourself.</h3>
+  <p class="mut">Your face tells a story. Let AI help you explore it.</p>
+  <button id="start" class="primary">📸 START FACE SCAN</button><br>
+  <small>AI-powered facial expression estimation. Results are not a clinical assessment.</small>
+</section>
+
+<div id="error" class="card hide" role="alert"><p id="errText"></p><button id="retry">🔁 Try again</button></div>
+
+<div class="grid">
+  <section id="scanner" class="card hide">
+    <div class="row"><span id="camState"><span class="dot"></span><b>Camera OFF</b></span><span id="faceState" class="mut">No face yet</span></div>
+    <div class="stage"><video id="video" autoplay muted playsinline></video><canvas id="overlay"></canvas><div id="laser" class="laser hide"></div></div>
+    <p aria-live="polite"><span id="status">Camera stopped</span> <b id="pct">0%</b></p>
+    <div class="track"><i id="prog"></i></div><br>
+    <button id="stop">⏹ STOP CAMERA</button>
+  </section>
+
+  <section id="result" class="card hide" style="text-align:center">
+    <h3>Your expression analysis</h3>
+    <div class="ring" id="ring"><span id="emoji"></span></div>
+    <h2 id="mood"></h2>
+    <p><b id="conf"></b></p>
+    <p id="msg"></p>
+    <div id="chart" style="text-align:left;margin:16px 0"></div>
+    <small>This estimates how your face looked, not how you actually feel.</small>
+    <div class="row" style="justify-content:center;margin-top:14px"><button id="again" class="primary">🔄 SCAN AGAIN</button><button id="download">⬇️ Download Result</button></div>
+  </section>
+</div>
+
+<section class="card">
+  <div class="row" style="justify-content:space-between"><h3>Scan history</h3><button id="clear">🗑 Clear history</button></div>
+  <ul id="history"></ul>
+</section>
+<div class="grid">
+  <section class="card"><h3>About</h3><p>A small neural network (TinyFaceDetector, via face-api.js) finds your face. A second one scores seven expressions. MOODIFY averages 30 readings to smooth out blinks and jitter. Confidence is the model's score, not a measure of accuracy. Lighting, angle, glasses and individual differences can all change results.</p></section>
+  <section class="card"><h3>Privacy</h3><p>Camera frames are processed in your browser and are never uploaded or saved. Only the date, expression and score are kept in this browser's history. The library, model files and fonts are downloaded from public CDNs, which see an ordinary web request.</p></section>
+</div>
+</main>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const LIB='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/';
+// model key: [emoji, name, message]
+const MOODS={
+ happy:['😊','Happy','Your facial expression currently appears positive!'],
+ sad:['😢','Sad','Your expression appears sad. If that matches how you feel, be gentle with yourself.'],
+ angry:['😠','Angry','Your expression appears tense or angry. A slow breath or short break may help.'],
+ surprised:['😲','Surprised','You look surprised. Something caught your attention?'],
+ neutral:['😐','Neutral','Your expression appears calm and neutral.'],
+ fearful:['😨','Fearful','Your expression appears fearful. If you feel uneasy, pause and breathe slowly.'],
+ disgusted:['🤢','Disgusted','Your expression appears disgusted. Maybe something is not to your taste.']
+};
+let stream=null,session=0,ready=false,last=null,soundOn=false,audio;
+
+// Browser storage can be blocked, so every access is guarded
+const store={
+ get(){try{return JSON.parse(localStorage.getItem('moodify'))||[]}catch{return[]}},
+ set(v){try{localStorage.setItem('moodify',JSON.stringify(v))}catch{}}
+};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+// Short synthesized UI tone, only when sound is enabled
+function beep(f=660){
+ if(!soundOn)return;
+ audio=audio||new (window.AudioContext||window.webkitAudioContext)();
+ const o=audio.createOscillator(),g=audio.createGain();
+ o.frequency.value=f;g.gain.value=.05;o.connect(g).connect(audio.destination);
+ o.start();o.stop(audio.currentTime+.12);
+}
+function showError(t){$('errText').textContent=t;$('error').classList.remove('hide');$('error').scrollIntoView({behavior:'smooth',block:'center'})}
+function progress(p,text){$('prog').style.width=p+'%';$('pct').textContent=p+'%';if(text)$('status').textContent=text}
+
+// Load the library and model weights once; failures can be retried
+async function loadModels(){
+ if(ready)return;
+ if(!window.faceapi)await new Promise((ok,no)=>{
+  const s=document.createElement('script');s.src=LIB+'dist/face-api.js';
+  s.onload=ok;s.onerror=()=>{s.remove();no(new Error('lib'))};document.head.append(s);
+ });
+ await Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(LIB+'model/'),faceapi.nets.faceExpressionNet.loadFromUri(LIB+'model/')]);
+ ready=true;
+}
+
+// Stop every camera track and cancel any scan in progress
+function stopCamera(text='Camera stopped'){
+ session++;
+ if(stream)stream.getTracks().forEach(t=>t.stop());
+ stream=null;$('video').srcObject=null;
+ $('overlay').getContext('2d').clearRect(0,0,$('overlay').width,$('overlay').height);
+ $('laser').classList.add('hide');
+ $('camState').classList.remove('on');$('camState').querySelector('b').textContent='Camera OFF';
+ $('faceState').textContent='Detection off';
+ $('status').textContent=text;$('start').disabled=false;
+}
+
+// Full flow: request camera, load AI, then analyze
+async function startScan(){
+ stopCamera();const id=session;
+ $('start').disabled=true;beep();
+ $('error').classList.add('hide');$('result').classList.add('hide');$('scanner').classList.remove('hide');
+ progress(0,'Initializing AI...');$('scanner').scrollIntoView({behavior:'smooth'});
+ let step='camera';
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw new Error('unsupported');
+  const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640}},audio:false});
+  if(id!==session){s.getTracks().forEach(t=>t.stop());return}
+  stream=s;$('video').srcObject=s;await $('video').play();
+  $('camState').classList.add('on');$('camState').querySelector('b').textContent='Camera ON';
+  s.getVideoTracks()[0].onended=()=>{stopCamera();showError('The camera disconnected. Reconnect it and try again.')};
+  step='model';await loadModels();
+  if(id!==session)return;
+  step='analysis';await analyze(id);
+ }catch(e){
+  if(id!==session)return;
+  console.error(e);stopCamera();
+  const camera={NotAllowedError:'Camera permission was denied. Allow camera access in your browser’s site settings, then try again.',NotFoundError:'No camera was found. Connect one and try again.',NotReadableError:'The camera is busy. Close other apps using it and try again.'};
+  showError(step==='model'?'The AI model could not load. Check your internet connection and try again.':step==='camera'?camera[e.name]||'Camera unavailable. Open this page on localhost or HTTPS in a current browser.':'Analysis failed. Try again.');
+ }
+}
+
+// Collect 30 real model readings with a face, then average them
+async function analyze(id){
+ const v=$('video'),c=$('overlay'),x=c.getContext('2d'),sum={},NEED=30;
+ let n=0,seen=Date.now();
+ $('laser').classList.remove('hide');progress(0,'Detecting face...');
+ while(n<NEED){
+  const r=await faceapi.detectSingleFace(v,new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:.5})).withFaceExpressions();
+  if(id!==session)return;
+  c.width=v.videoWidth;c.height=v.videoHeight;
+  if(r){
+   seen=Date.now();n++;
+   for(const k in MOODS)sum[k]=(sum[k]||0)+r.expressions[k];
+   drawFrame(x,r.detection.box);
+   $('faceState').textContent='✅ Face detected';
+   const p=Math.round(n/NEED*100);
+   progress(p,p<80?'Analyzing facial expressions...':'Generating mood report...');
+  }else{
+   $('faceState').textContent='🔍 No face detected';
+   $('status').textContent='Face the camera in good light';
+   if(Date.now()-seen>12000){stopCamera('No face detected');showError('No face was detected for 12 seconds. Center your face, add light and try again.');return}
+  }
+  await sleep(100);
+ }
+ const scores=Object.keys(MOODS).map(k=>[k,sum[k]/n*100]).sort((a,b)=>b[1]-a[1]);
+ stopCamera('Scan complete');showResult(scores);
+}
+
+// Neon corner brackets around the detected face
+function drawFrame(x,{x:l,y:t,width:w,height:h}){
+ const s=Math.min(w,h)*.22;
+ x.strokeStyle='#b668ff';x.lineWidth=5;x.shadowColor='#2f8cff';x.shadowBlur=18;
+ [[l,t,1,1],[l+w,t,-1,1],[l,t+h,1,-1],[l+w,t+h,-1,-1]].forEach(([a,b,i,j])=>{x.beginPath();x.moveTo(a+s*i,b);x.lineTo(a,b);x.lineTo(a,b+s*j);x.stroke()});
+}
+
+function showResult(scores){
+ const [key,score]=scores[0],[emoji,name,msg]=MOODS[key];
+ last={scores,date:new Date().toLocaleString()};
+ $('result').classList.remove('hide');
+ $('emoji').textContent=emoji;$('mood').textContent=name;$('msg').textContent=msg;
+ $('conf').textContent='Model confidence: '+score.toFixed(1)+'%';
+ $('ring').style.setProperty('--v',score);
+ $('chart').innerHTML=scores.map(([k,v])=>`<div class="bar"><span>${MOODS[k][0]} ${MOODS[k][1]}</span><div class="track"><i data-w="${v}"></i></div><span>${v.toFixed(1)}%</span></div>`).join('');
+ setTimeout(()=>document.querySelectorAll('[data-w]').forEach(i=>i.style.width=i.dataset.w+'%'),50);
+ store.set([{key,score,date:last.date},...store.get()].slice(0,10));
+ renderHistory();beep(880);$('result').scrollIntoView({behavior:'smooth'});
+}
+
+function renderHistory(){
+ const items=store.get().filter(h=>MOODS[h.key]);
+ $('history').textContent='';
+ (items.length?items.map(h=>`${MOODS[h.key][0]} ${MOODS[h.key][1]}, ${Number(h.score).toFixed(1)}% on ${h.date}`):['No scans yet. Start a face scan to add one.'])
+  .forEach(t=>{const li=document.createElement('li');li.textContent=t;$('history').append(li)});
+ $('clear').disabled=!items.length;
+}
+
+// Draw a text-only result card (no face image) and save it as PNG
+function download(){
+ if(!last)return;
+ const c=document.createElement('canvas');c.width=800;c.height=800;const x=c.getContext('2d');
+ x.fillStyle='#120724';x.fillRect(0,0,800,800);
+ x.fillStyle='#f2eeff';x.font='bold 40px sans-serif';x.fillText('MOODIFY AI',60,90);
+ x.font='22px sans-serif';x.fillText(last.date,60,130);
+ last.scores.forEach(([k,v],i)=>{const y=210+i*70;x.fillStyle='#f2eeff';x.fillText(`${MOODS[k][0]} ${MOODS[k][1]}  ${v.toFixed(1)}%`,60,y);x.fillStyle='#a94dff';x.fillRect(60,y+14,v*6.8,14)});
+ x.fillStyle='#aaa0c8';x.font='18px sans-serif';x.fillText('Facial expression estimate. Not a clinical assessment or proof of how you feel.',60,750);
+ const a=document.createElement('a');a.download='moodify-result.png';a.href=c.toDataURL();a.click();beep();
+}
+
+$('start').onclick=$('again').onclick=$('retry').onclick=startScan;
+$('stop').onclick=()=>{beep(330);stopCamera()};
+$('download').onclick=download;
+$('clear').onclick=()=>{store.set([]);renderHistory();beep(330)};
+$('theme').onclick=()=>{const light=document.body.classList.toggle('light');$('theme').textContent=light?'🌙 Dark mode':'☀️ Light mode';beep()};
+$('sound').onclick=()=>{soundOn=!soundOn;$('sound').textContent=soundOn?'🔊 Sound on':'🔇 Sound off';$('sound').setAttribute('aria-pressed',soundOn);beep()};
+// Release the camera when the user leaves or hides the page
+addEventListener('pagehide',()=>stopCamera());
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)stopCamera('Camera stopped because the tab was hidden')});
+renderHistory();
+setTimeout(()=>$('loader').classList.add('hide'),700);
+</script>
+</body>
+</html>
